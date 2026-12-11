@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { extractCf, extractHeaders } from '../utils/cf'
+import { extractCf, extractHeaders, isSimulatedCf } from '../utils/cf'
 import { lookupIpIntel } from '../services/ipIntel'
 
 type Bindings = {
@@ -18,9 +18,11 @@ networkRoutes.get('/network', async (c) => {
     c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
     '127.0.0.1'
 
-  const cf = extractCf(c.req.raw.cf)
+  const simulated = isSimulatedCf(c.req.raw, ip)
+  const cf = extractCf(c.req.raw.cf, { simulated })
   const { headers, proxyHeaders } = extractHeaders(c.req.raw)
 
+  // 模拟 cf 不参与情报交叉与评分；仅真实边缘字段传入
   const geo = cf.available ? cf.geo : null
   const network = cf.available ? cf.network : null
 

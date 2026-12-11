@@ -15,6 +15,12 @@ function scoreVariant(score: number) {
   if (score >= 60) return 'warning' as const
   return 'danger' as const
 }
+
+function scoreLabel(score: number) {
+  if (score >= 85) return '较好'
+  if (score >= 60) return '有告警'
+  return '异常较多'
+}
 </script>
 
 <template>
@@ -34,7 +40,8 @@ function scoreVariant(score: number) {
           <div class="mt-1 text-4xl font-bold tabular-nums" :class="loading ? 'opacity-40' : ''">
             {{ loading ? '…' : score }}
           </div>
-          <Badge class="mt-2" :variant="scoreVariant(score)">{{ score >= 85 ? '较好' : score >= 60 ? '有告警' : '异常较多' }}</Badge>
+          <Badge v-if="loading" class="mt-2" variant="secondary">检测中</Badge>
+          <Badge v-else class="mt-2" :variant="scoreVariant(score)">{{ scoreLabel(score) }}</Badge>
         </div>
         <div class="min-w-0 space-y-1 text-sm">
           <div class="text-muted-foreground">访客 ID</div>

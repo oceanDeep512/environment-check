@@ -3,7 +3,7 @@ import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
 import type { CollectorResult } from '@/collectors/types'
 
-defineProps<{ result: CollectorResult }>()
+defineProps<{ result: CollectorResult; class?: string }>()
 
 function variant(status: string) {
   if (status === 'ok') return 'success' as const
@@ -25,7 +25,7 @@ function statusLabel(status: string) {
 </script>
 
 <template>
-  <Card :title="result.label">
+  <Card :title="result.label" :class="$props.class">
     <template #header>
       <div class="flex items-start justify-between gap-3">
         <div>
@@ -38,7 +38,7 @@ function statusLabel(status: string) {
 
     <pre
       v-if="result.status === 'ok'"
-      class="max-h-72 overflow-auto rounded-lg bg-muted/60 p-3 text-xs leading-relaxed"
+      class="max-h-72 max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-muted/60 p-3 text-xs leading-relaxed"
     >{{ JSON.stringify(result.value, null, 2) }}</pre>
     <p
       v-else-if="result.status === 'unsupported'"

@@ -55,50 +55,88 @@ const dataSources = computed(
 async function run() {
   loading.value = true
   error.value = null
-  try {
-    const [collectorResults, networkRes] = await Promise.all([
-      runAllCollectors(),
-      fetch('/api/network').then(async (r) => {
-        if (!r.ok) throw new Error(`/api/network ${r.status}`)
-        return r.json() as Promise<NetworkPayload>
-      }),
-    ])
+  report.value = null
+  consistency.value = null
+  visitorId.value = null
 
+  // 浏览器采集与网络接口彼此独立：任一失败不应丢掉另一侧已有结果
+  const collectorsPromise = runAllCollectors()
+  const networkPromise = fetch('/api/network').then(async (r) => {
+    if (!r.ok) throw new Error(`/api/network ${r.status}`)
+    return r.json() as Promise<NetworkPayload>
+  })
+
+  const [collectorSettled, networkSettled] = await Promise.allSettled([
+    collectorsPromise,
+    networkPromise,
+  ])
+
+  const errors: string[] = []
+
+  let collectorResults: CollectorResult[] = []
+  if (collectorSettled.status === 'fulfilled') {
+    collectorResults = collectorSettled.value
     results.value = collectorResults
+  } else {
+    results.value = []
+    errors.push(
+      collectorSettled.reason instanceof Error
+        ? collectorSettled.reason.message
+        : String(collectorSettled.reason),
+    )
+  }
+
+  let networkRes: NetworkPayload | null = null
+  if (networkSettled.status === 'fulfilled') {
+    networkRes = networkSettled.value
     network.value = networkRes
+  } else {
+    network.value = null
+    errors.push(
+      networkSettled.reason instanceof Error
+        ? networkSettled.reason.message
+        : String(networkSettled.reason),
+    )
+  }
 
-    const id = await computeVisitorId(collectorResults)
-    visitorId.value = id
+  try {
+    if (collectorResults.length) {
+      const id = await computeVisitorId(collectorResults)
+      visitorId.value = id
 
-    const cons = evaluateConsistency(collectorResults, networkRes)
-    consistency.value = cons
+      const cons = evaluateConsistency(collectorResults, networkRes)
+      consistency.value = cons
 
-    const nav = collectorResults.find((r) => r.key === 'navigator')
-    const ua =
-      nav?.status === 'ok'
-        ? ((nav.value as { userAgent?: string }).userAgent ?? navigator.userAgent)
-        : navigator.userAgent
+      if (networkRes) {
+        const nav = collectorResults.find((r) => r.key === 'navigator')
+        const ua =
+          nav?.status === 'ok'
+            ? ((nav.value as { userAgent?: string }).userAgent ?? navigator.userAgent)
+            : navigator.userAgent
 
-    const reportRes = await fetch('/api/report', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        visitorId: id,
-        consistencyScore: cons.score,
-        userAgent: ua,
-        components: Object.fromEntries(
-          collectorResults.map((r) => [
-            r.key,
-            { status: r.status, durationMs: r.durationMs, value: r.value },
-          ]),
-        ),
-      }),
-    })
-    if (!reportRes.ok) throw new Error(`/api/report ${reportRes.status}`)
-    report.value = (await reportRes.json()) as ReportPayload
+        const reportRes = await fetch('/api/report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            visitorId: id,
+            consistencyScore: cons.score,
+            userAgent: ua,
+            components: Object.fromEntries(
+              collectorResults.map((r) => [
+                r.key,
+                { status: r.status, durationMs: r.durationMs, value: r.value },
+              ]),
+            ),
+          }),
+        })
+        if (!reportRes.ok) throw new Error(`/api/report ${reportRes.status}`)
+        report.value = (await reportRes.json()) as ReportPayload
+      }
+    }
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    errors.push(e instanceof Error ? e.message : String(e))
   } finally {
+    error.value = errors.length ? errors.join('；') : null
     loading.value = false
   }
 }
@@ -120,7 +158,7 @@ function checkLabel(status: string) {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 md:px-6">
+  <div class="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-6 overflow-x-hidden px-4 py-8 md:px-6">
     <ScoreHero
       :score="consistency?.score ?? 0"
       :visitor-id="visitorId"
@@ -171,21 +209,31 @@ function checkLabel(status: string) {
           <ResultRow
             label="国家 / 城市"
             :value="
-              network.cf?.available
-                ? `${(network.cf as any).geo?.country || '—'} / ${(network.cf as any).geo?.city || '—'}`
-                : '本地模拟 / 不可用'
+              (network.cf as any)?.simulated
+                ? `本地模拟（不参与评分）：${(network.cf as any).sample?.geo?.country || '—'} / ${(network.cf as any).sample?.geo?.city || '—'}`
+                : network.cf?.available
+                  ? `${(network.cf as any).geo?.country || '—'} / ${(network.cf as any).geo?.city || '—'}`
+                  : '不可用'
             "
           />
           <ResultRow
             label="时区"
-            :value="network.cf?.available ? (network.cf as any).geo?.timezone : '—'"
+            :value="
+              (network.cf as any)?.simulated
+                ? `本地模拟：${(network.cf as any).sample?.geo?.timezone || '—'}`
+                : network.cf?.available
+                  ? (network.cf as any).geo?.timezone
+                  : '—'
+            "
           />
           <ResultRow
             label="ASN / 组织"
             :value="
-              network.cf?.available
-                ? `AS${(network.cf as any).network?.asn ?? '—'} · ${(network.cf as any).network?.asOrganization || '—'}`
-                : '—'
+              (network.cf as any)?.simulated
+                ? `本地模拟：AS${(network.cf as any).sample?.network?.asn ?? '—'} · ${(network.cf as any).sample?.network?.asOrganization || '—'}`
+                : network.cf?.available
+                  ? `AS${(network.cf as any).network?.asn ?? '—'} · ${(network.cf as any).network?.asOrganization || '—'}`
+                  : '—'
             "
           />
           <ResultRow
@@ -214,7 +262,13 @@ function checkLabel(status: string) {
             mono
           />
           <p class="mt-2 text-xs text-amber-700 dark:text-amber-300">
-            {{ network.cf?.available ? (network.cf as any).tls?.note : 'request.cf 不可用' }}
+            {{
+              (network.cf as any)?.simulated
+                ? (network.cf as any).note || '本地模拟 request.cf，不参与评分'
+                : network.cf?.available
+                  ? (network.cf as any).tls?.note
+                  : (network.cf as any)?.note || 'request.cf 不可用'
+            }}
           </p>
           <div class="mt-4 space-y-1 border-t border-border/60 pt-3">
             <div class="text-sm font-medium">IP 情报汇总</div>
@@ -251,7 +305,7 @@ function checkLabel(status: string) {
           </div>
           <div v-if="Object.keys(network.proxyHeaders || {}).length" class="mt-4 border-t border-border/60 pt-3">
             <div class="mb-2 text-sm font-medium">代理相关请求头</div>
-            <pre class="overflow-auto rounded-lg bg-muted/60 p-3 text-xs">{{
+            <pre class="max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-muted/60 p-3 text-xs">{{
               JSON.stringify(network.proxyHeaders, null, 2)
             }}</pre>
           </div>
@@ -309,8 +363,8 @@ function checkLabel(status: string) {
       </div>
     </Card>
 
-    <div class="grid gap-6 md:grid-cols-2">
-      <CollectorCard v-for="r in results" :key="r.key" :result="r" />
+    <div class="grid min-w-0 gap-6 md:grid-cols-2">
+      <CollectorCard v-for="r in results" :key="r.key" :result="r" class="min-w-0" />
     </div>
 
     <footer class="pb-8 text-center text-xs text-muted-foreground">

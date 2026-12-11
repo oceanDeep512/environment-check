@@ -10,16 +10,25 @@ function loadVoices(): Promise<SpeechSynthesisVoice[]> {
   if (existing.length > 0) return Promise.resolve(existing)
 
   return new Promise((resolve, reject) => {
+    const finishEmpty = () => {
+      speechSynthesis.removeEventListener('voiceschanged', onChange)
+      reject(new Error('unsupported: 语音列表为空或加载超时'))
+    }
+
     const onChange = () => {
+      const voices = speechSynthesis.getVoices()
+      // voiceschanged 可能在列表仍为空时触发，不能当作成功
+      if (voices.length === 0) return
       clearTimeout(timer)
       speechSynthesis.removeEventListener('voiceschanged', onChange)
-      resolve(speechSynthesis.getVoices())
+      resolve(voices)
     }
+
     const timer = setTimeout(() => {
       speechSynthesis.removeEventListener('voiceschanged', onChange)
       const late = speechSynthesis.getVoices()
       if (late.length > 0) resolve(late)
-      else reject(new Error('unsupported: 语音列表为空或加载超时'))
+      else finishEmpty()
     }, 1500)
 
     speechSynthesis.addEventListener('voiceschanged', onChange)
@@ -32,6 +41,9 @@ export function collectSpeech() {
     '语音合成',
     async () => {
       const voices = await loadVoices()
+      if (voices.length === 0) {
+        throw new Error('unsupported: 语音列表为空')
+      }
       const list = voices.map((v) => ({
         name: v.name,
         lang: v.lang,
