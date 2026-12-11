@@ -14,6 +14,14 @@ import { collectStorage } from './storage'
 import { collectPrivacy } from './privacy'
 import { collectAutomation } from './automation'
 import { collectWebRTC } from './webrtc'
+import { collectWebgpu } from './webgpu'
+import { collectDomrect } from './domrect'
+import { collectSpeech } from './speech'
+import { collectMedia } from './media'
+import { collectPermissions } from './permissions'
+import { collectIncognito } from './incognito'
+import { collectAdblock } from './adblock'
+import { collectIntegrity } from './integrity'
 import { sha256Hex, stableStringify } from '@/lib/hash'
 
 const COLLECTORS = [
@@ -32,6 +40,14 @@ const COLLECTORS = [
   collectPrivacy,
   collectAutomation,
   collectWebRTC,
+  collectWebgpu,
+  collectDomrect,
+  collectSpeech,
+  collectMedia,
+  collectPermissions,
+  collectIncognito,
+  collectAdblock,
+  collectIntegrity,
 ] as const
 
 export async function runAllCollectors(): Promise<CollectorResult[]> {
@@ -51,6 +67,9 @@ export async function computeVisitorId(results: CollectorResult[]): Promise<stri
     webgl: (byKey.webgl?.value as { hash?: string } | null)?.hash ?? null,
     audio: (byKey.audio?.value as { hash?: string } | null)?.hash ?? null,
     fonts: (byKey.fonts?.value as { detected?: string[] } | null)?.detected ?? null,
+    domrect: (byKey.domrect?.value as { hash?: string } | null)?.hash ?? null,
+    media: (byKey.media?.value as { hash?: string } | null)?.hash ?? null,
+    speech: (byKey.speech?.value as { hash?: string } | null)?.hash ?? null,
     hardware: {
       cores: (byKey.hardware?.value as { hardwareConcurrency?: number } | null)?.hardwareConcurrency,
       memory: (byKey.hardware?.value as { deviceMemory?: number } | null)?.deviceMemory,
