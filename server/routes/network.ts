@@ -1,0 +1,78 @@
+import { Hono } from 'hono'
+import { extractCf, extractHeaders } from '../utils/cf'
+import { lookupIpIntel } from '../services/ipIntel'
+
+type Bindings = {
+  DB: D1Database
+  IP_CACHE: KVNamespace
+  IP_HASH_SALT: string
+  IPAPI_IS_KEY?: string
+}
+
+export const networkRoutes = new Hono<{ Bindings: Bindings }>()
+
+networkRoutes.get('/network', async (c) => {
+  const ip =
+    c.req.header('CF-Connecting-IP') ||
+    c.req.header('x-real-ip') ||
+    c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
+    '127.0.0.1'
+
+  const cf = extractCf(c.req.raw.cf)
+  const { headers, proxyHeaders } = extractHeaders(c.req.raw)
+
+  const geo = cf.available ? cf.geo : null
+  const network = cf.available ? cf.network : null
+
+  const intel = await lookupIpIntel(
+    c.env,
+    ip,
+    network?.asn ?? null,
+    network?.asOrganization ?? null,
+    geo?.country ?? null,
+  )
+
+  // Encourage Client Hints on subsequent requests
+  c.header(
+    'Accept-CH',
+    'Sec-CH-UA, Sec-CH-UA-Mobile, Sec-CH-UA-Platform, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Arch, Sec-CH-UA-Bitness, Sec-CH-UA-Model',
+  )
+  c.header('Critical-CH', 'Sec-CH-UA, Sec-CH-UA-Mobile, Sec-CH-UA-Platform')
+
+  return c.json({
+    ok: true,
+    ip,
+    cf,
+    headers,
+    proxyHeaders,
+    intel,
+    comingSoon: [
+      {
+        key: 'ja3_ja4',
+        title: 'JA3 / JA4',
+        reason: '需要购买了 Bot Management 的 Enterprise 套餐，或自建 TLS 终止服务',
+      },
+      {
+        key: 'tcp_ip',
+        title: 'TCP/IP 指纹（TTL / MTU / 窗口等）',
+        reason: 'Workers 看不到原始数据包，需要额外服务器',
+      },
+      {
+        key: 'http2_frames',
+        title: 'HTTP/2 帧级指纹',
+        reason: 'Workers 只能拿到协议版本和部分优先级信息',
+      },
+      {
+        key: 'quic',
+        title: 'QUIC / HTTP/3 传输指纹',
+        reason: 'Workers 无法解析 QUIC 握手参数',
+      },
+      {
+        key: 'dns_leak',
+        title: 'DNS 泄漏检测',
+        reason: '需要自建权威 DNS（VPS）或第三方服务',
+      },
+    ],
+    generatedAt: Date.now(),
+  })
+})
