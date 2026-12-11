@@ -23,21 +23,57 @@ export async function refreshTorExitList(kv: KVNamespace): Promise<{ count: numb
   return { count: set.size, updatedAt }
 }
 
-export async function isTorExit(kv: KVNamespace, ip: string): Promise<{ isTor: boolean; listAgeMs: number | null }> {
+export type TorExitCheck = {
+  /** true/false 仅在列表可用时给出；拉取失败或无缓存时为 null（未知） */
+  isTor: boolean | null
+  ok: boolean
+  listAgeMs: number | null
+  note?: string
+}
+
+export async function isTorExit(kv: KVNamespace, ip: string): Promise<TorExitCheck> {
   let raw = await kv.get(TOR_KV_KEY)
   if (!raw) {
     try {
       await refreshTorExitList(kv)
       raw = await kv.get(TOR_KV_KEY)
-    } catch {
-      return { isTor: false, listAgeMs: null }
+    } catch (e) {
+      return {
+        isTor: null,
+        ok: false,
+        listAgeMs: null,
+        note: e instanceof Error ? e.message : 'Tor 出口列表拉取失败',
+      }
     }
   }
-  const list: string[] = raw ? JSON.parse(raw) : []
+
+  if (!raw) {
+    return {
+      isTor: null,
+      ok: false,
+      listAgeMs: null,
+      note: 'Tor 出口列表不可用',
+    }
+  }
+
+  let list: string[] = []
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    list = Array.isArray(parsed) ? parsed.map(String) : []
+  } catch {
+    return {
+      isTor: null,
+      ok: false,
+      listAgeMs: null,
+      note: 'Tor 出口列表缓存损坏',
+    }
+  }
+
   const updatedAtRaw = await kv.get(TOR_META_KEY)
   const updatedAt = updatedAtRaw ? Number(updatedAtRaw) : null
   return {
     isTor: list.includes(ip),
+    ok: true,
     listAgeMs: updatedAt ? Date.now() - updatedAt : null,
   }
 }

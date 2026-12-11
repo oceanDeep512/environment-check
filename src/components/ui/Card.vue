@@ -7,7 +7,7 @@ defineProps<{ class?: string; title?: string; description?: string }>()
   <section
     :class="
       cn(
-        'rounded-xl border border-border bg-card text-card-foreground shadow-sm',
+        'min-w-0 overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-sm',
         $props.class,
       )
     "
@@ -18,7 +18,7 @@ defineProps<{ class?: string; title?: string; description?: string }>()
         <p v-if="description" class="text-sm text-muted-foreground">{{ description }}</p>
       </slot>
     </header>
-    <div class="px-5 py-4">
+    <div class="min-w-0 px-5 py-4">
       <slot />
     </div>
   </section>

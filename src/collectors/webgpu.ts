@@ -7,6 +7,23 @@ type GpuAdapterInfo = {
   description: string | null
 }
 
+/** GPUSupportedLimits 属性通常不可枚举，不能依赖 Object.entries */
+const LIMIT_KEYS = [
+  'maxTextureDimension2D',
+  'maxBindGroups',
+  'maxBufferSize',
+  'maxComputeWorkgroupSizeX',
+] as const
+
+function readLimit(limits: GPUSupportedLimits, key: (typeof LIMIT_KEYS)[number]): number | null {
+  try {
+    const v = limits[key]
+    return typeof v === 'number' && Number.isFinite(v) ? v : null
+  } catch {
+    return null
+  }
+}
+
 export function collectWebgpu() {
   return runCollector(
     'webgpu',
@@ -54,9 +71,11 @@ export function collectWebgpu() {
       }
 
       const features = [...adapter.features].sort()
-      const limits: Record<string, number> = {}
-      for (const [k, v] of Object.entries(adapter.limits)) {
-        if (typeof v === 'number') limits[k] = v
+      const limits = {
+        maxTextureDimension2D: readLimit(adapter.limits, 'maxTextureDimension2D'),
+        maxBindGroups: readLimit(adapter.limits, 'maxBindGroups'),
+        maxBufferSize: readLimit(adapter.limits, 'maxBufferSize'),
+        maxComputeWorkgroupSizeX: readLimit(adapter.limits, 'maxComputeWorkgroupSizeX'),
       }
 
       return {
@@ -64,12 +83,7 @@ export function collectWebgpu() {
         info,
         featureCount: features.length,
         features: features.slice(0, 40),
-        limits: {
-          maxTextureDimension2D: limits.maxTextureDimension2D ?? null,
-          maxBindGroups: limits.maxBindGroups ?? null,
-          maxBufferSize: limits.maxBufferSize ?? null,
-          maxComputeWorkgroupSizeX: limits.maxComputeWorkgroupSizeX ?? null,
-        },
+        limits,
         isFallbackAdapter: Boolean(
           (adapter as GPUAdapter & { isFallbackAdapter?: boolean }).isFallbackAdapter,
         ),

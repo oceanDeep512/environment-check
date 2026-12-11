@@ -1,3 +1,5 @@
+import { isPrivateOrLocal } from '../services/ipIntel'
+
 type CfLike = {
   country?: string
   city?: string
@@ -37,11 +39,27 @@ function asNumber(v: unknown): number | null {
   return null
 }
 
+/**
+ * 本地 wrangler / Vite 插件会注入模拟 request.cf（常见固定时区等）。
+ * 生产边缘总会带 CF-Ray；私网/回环地址上的 geo 也不应视为真实。
+ */
+export function isSimulatedCf(request: Request, ip: string): boolean {
+  if (isPrivateOrLocal(ip)) return true
+  if (!request.headers.get('cf-ray')) return true
+  return false
+}
+
 /** Extract useful request.cf fields available on all plans. */
-export function extractCf(cf: CfProperties | undefined) {
+export function extractCf(
+  cf: CfProperties | undefined,
+  options?: { simulated?: boolean },
+) {
+  const simulated = Boolean(options?.simulated)
+
   if (!cf) {
     return {
       available: false as const,
+      simulated: false as const,
       note: 'request.cf 在本地 wrangler 中可能为空或为模拟数据；部署到 Cloudflare 后更准确。',
     }
   }
@@ -61,8 +79,30 @@ export function extractCf(cf: CfProperties | undefined) {
     helloLen != null ? String(helloLen) : undefined,
   ].filter(Boolean)
 
+  if (simulated) {
+    return {
+      available: false as const,
+      simulated: true as const,
+      note: '本地开发环境中的 request.cf 为模拟数据，不作为真实地理位置/ASN，也不参与一致性评分。',
+      sample: {
+        geo: {
+          country: c.country ?? null,
+          city: c.city ?? null,
+          region: c.region ?? null,
+          timezone: c.timezone ?? null,
+        },
+        network: {
+          asn: c.asn ?? null,
+          asOrganization: c.asOrganization ?? null,
+          colo: c.colo ?? null,
+        },
+      },
+    }
+  }
+
   return {
     available: true as const,
+    simulated: false as const,
     geo: {
       country: c.country ?? null,
       city: c.city ?? null,

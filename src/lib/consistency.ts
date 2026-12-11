@@ -34,8 +34,10 @@ type NetworkResponse = {
   ip?: string
   cf?: {
     available?: boolean
+    simulated?: boolean
     geo?: { country?: string | null; timezone?: string | null }
     network?: { asOrganization?: string | null; asn?: number | null }
+    note?: string
   }
   headers?: Record<string, string>
   intel?: {
@@ -249,9 +251,18 @@ export function evaluateConsistency(
   }>(results, 'integrity')
   const integrityResult = getResult(results, 'integrity')
 
-  // 1. Timezone vs IP timezone
-  const ipTz = network?.cf?.geo?.timezone ?? null
-  if (tz?.intlTimezone && ipTz) {
+  // 1. Timezone vs IP timezone（本地模拟 request.cf 不参与）
+  const cfSimulated = Boolean(network?.cf?.simulated)
+  const ipTz =
+    !cfSimulated && network?.cf?.available ? (network.cf.geo?.timezone ?? null) : null
+  if (cfSimulated) {
+    pushCheck(
+      checks,
+      'tz_vs_ip',
+      'unknown',
+      '本地模拟 request.cf，不参与时区一致性评分',
+    )
+  } else if (tz?.intlTimezone && ipTz) {
     const pass = tz.intlTimezone === ipTz
     pushCheck(
       checks,
@@ -264,14 +275,22 @@ export function evaluateConsistency(
       checks,
       'tz_vs_ip',
       'unknown',
-      !ipTz ? '服务端未提供 IP 时区（本地开发常见）' : '浏览器时区不可用',
+      !ipTz ? '服务端未提供真实 IP 时区（本地开发常见）' : '浏览器时区不可用',
     )
   }
 
   // 2. Language vs IP country
-  const country = network?.cf?.geo?.country ?? null
+  const country =
+    !cfSimulated && network?.cf?.available ? (network.cf.geo?.country ?? null) : null
   const primaryLang = lang?.navigatorLanguage || lang?.navigatorLanguages?.[0] || null
-  if (primaryLang && country) {
+  if (cfSimulated) {
+    pushCheck(
+      checks,
+      'lang_vs_country',
+      'unknown',
+      '本地模拟 request.cf，不参与语言/国家一致性评分',
+    )
+  } else if (primaryLang && country) {
     const base = primaryLang.split('-')[0] ?? primaryLang
     const allowed =
       LANG_COUNTRY[primaryLang] || (base ? LANG_COUNTRY[base] : undefined) || null
@@ -423,39 +442,48 @@ export function evaluateConsistency(
   }
 
   // 10. Proxy / VPN / Tor / DC flags
+  // 仅当全部标记显式为 false 才算通过；任意 true → 警告；存在 null（未知）且无 true → 未知
   const intel = network?.intel
   if (intel) {
-    const flags = [
-      intel.isTor ? 'Tor' : null,
-      intel.isVpn ? 'VPN' : null,
-      intel.isProxy ? '代理' : null,
-      intel.isDatacenter ? '机房 IP' : null,
-    ].filter(Boolean)
-    const flagValues = [intel.isTor, intel.isVpn, intel.isProxy, intel.isDatacenter]
-    const allNull = flagValues.every((v) => v == null)
+    const flagEntries: { label: string; value: boolean | null | undefined }[] = [
+      { label: 'Tor', value: intel.isTor },
+      { label: 'VPN', value: intel.isVpn },
+      { label: '代理', value: intel.isProxy },
+      { label: '机房 IP', value: intel.isDatacenter },
+    ]
+    const positives = flagEntries.filter((f) => f.value === true).map((f) => f.label)
+    const unknowns = flagEntries.filter((f) => f.value == null).map((f) => f.label)
+    const allExplicitFalse = flagEntries.every((f) => f.value === false)
     const sources = intel.sources || []
     const threatSourcesFailed =
       sources.length > 0 &&
       sources
         .filter((s) => s.id === 'proxycheck.io' || s.id === 'ipapi.is' || s.id === 'tor-bulk-exit')
-        .every((s) => !s.ok) &&
-      allNull
+        .every((s) => !s.ok)
 
-    if (threatSourcesFailed || allNull) {
+    if (positives.length) {
+      const detail =
+        unknowns.length > 0
+          ? `${positives.join('、')}；另有未知：${unknowns.join('、')}`
+          : positives.join('、')
+      pushCheck(checks, 'ip_flags', 'warn', detail)
+    } else if (allExplicitFalse) {
+      pushCheck(checks, 'ip_flags', 'pass', '未发现 VPN/代理/Tor/机房标记')
+    } else if (threatSourcesFailed || unknowns.length === flagEntries.length) {
       pushCheck(
         checks,
         'ip_flags',
         'unknown',
-        allNull
-          ? 'VPN/代理/Tor/机房标记均不可用（本地地址或情报源未返回布尔结论）'
-          : '威胁情报源不可用，无法判定 VPN/代理标记',
+        threatSourcesFailed && unknowns.length === flagEntries.length
+          ? '威胁情报源不可用，无法判定 VPN/代理/Tor/机房标记'
+          : `VPN/代理/Tor/机房标记不可用或未知：${unknowns.join('、') || '全部'}`,
       )
     } else {
       pushCheck(
         checks,
         'ip_flags',
-        flags.length ? 'warn' : 'pass',
-        flags.length ? flags.join('、') : '未发现 VPN/代理/Tor/机房标记',
+        'unknown',
+        `部分标记未知（${unknowns.join('、')}），不能视为通过`,
       )
     }
   } else {

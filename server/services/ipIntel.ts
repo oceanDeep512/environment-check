@@ -71,7 +71,7 @@ function heuristicDatacenter(org: string | null | undefined): boolean | null {
   return keywords.some((k) => s.includes(k))
 }
 
-function isPrivateOrLocal(ip: string): boolean {
+export function isPrivateOrLocal(ip: string): boolean {
   const raw = ip.trim().toLowerCase()
   // IPv4-mapped IPv6 → 提取内嵌 IPv4 再判断
   const v4mapped = raw.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/)
@@ -373,7 +373,7 @@ export async function lookupIpIntel(
       isVpn: null,
       isProxy: null,
       isDatacenter: null,
-      isTor: false,
+      isTor: null,
       isAbuser: null,
       company: null,
       asn: cfAsn ?? null,
@@ -416,10 +416,14 @@ export async function lookupIpIntel(
     {
       id: 'tor-bulk-exit',
       label: 'Tor 官方出口列表',
-      ok: true,
+      ok: tor.ok,
       noKey: true,
       attribution: 'https://check.torproject.org/torbulkexitlist',
-      note: tor.isTor ? '命中出口节点' : '未命中',
+      note: !tor.ok
+        ? tor.note || '列表不可用，无法判定'
+        : tor.isTor
+          ? '命中出口节点'
+          : '未命中',
     },
   ]
 
@@ -472,7 +476,7 @@ export async function lookupIpIntel(
     })
   }
 
-  const isTor = orBool(tor.isTor, proxycheck.isTor, ipapi?.isTor) ?? tor.isTor
+  const isTor = orBool(tor.isTor, proxycheck.isTor, ipapi?.isTor)
   const isVpn = orBool(proxycheck.isVpn, ipapi?.isVpn)
   const isProxy = orBool(proxycheck.isProxy, ipapi?.isProxy)
   const isDatacenter = orBool(proxycheck.isDatacenter, ipapi?.isDatacenter, cfDc)
@@ -577,6 +581,7 @@ export async function lookupIpIntel(
           : { error: ipapi.note }
         : { skipped: true },
       torFromOfficialList: tor.isTor,
+      torListOk: tor.ok,
       heuristicDatacenter: cfDc,
     },
     sources,
