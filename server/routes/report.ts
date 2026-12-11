@@ -93,12 +93,14 @@ reportRoutes.post('/report', async (c) => {
     totalHits,
     uniqueness,
     uniquenessLabel:
-      uniqueness <= 0.01
-        ? '非常独特'
-        : uniqueness <= 0.05
-          ? '较独特'
-          : uniqueness <= 0.2
-            ? '一般'
-            : '较常见',
+      hits <= 1
+        ? '首次见到 / 很独特'
+        : uniqueness <= 0.01
+          ? '非常独特'
+          : uniqueness <= 0.05
+            ? '较独特'
+            : uniqueness <= 0.2
+              ? '一般'
+              : '较常见',
   })
 })
