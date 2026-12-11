@@ -59,8 +59,10 @@ export function extractCf(
   if (!cf) {
     return {
       available: false as const,
-      simulated: false as const,
-      note: 'request.cf 在本地 wrangler 中可能为空或为模拟数据；部署到 Cloudflare 后更准确。',
+      simulated,
+      note: simulated
+        ? '本地开发环境未提供真实 request.cf（或仅有模拟数据），不参与地理位置评分。'
+        : 'request.cf 不可用；部署到 Cloudflare 后更准确。',
     }
   }
 

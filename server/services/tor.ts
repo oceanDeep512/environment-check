@@ -56,10 +56,18 @@ export async function isTorExit(kv: KVNamespace, ip: string): Promise<TorExitChe
     }
   }
 
-  let list: string[] = []
+  let list: string[]
   try {
     const parsed = JSON.parse(raw) as unknown
-    list = Array.isArray(parsed) ? parsed.map(String) : []
+    if (!Array.isArray(parsed)) {
+      return {
+        isTor: null,
+        ok: false,
+        listAgeMs: null,
+        note: 'Tor 出口列表缓存格式无效',
+      }
+    }
+    list = parsed.map(String)
   } catch {
     return {
       isTor: null,

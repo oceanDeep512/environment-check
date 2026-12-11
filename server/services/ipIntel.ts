@@ -88,8 +88,9 @@ export function isPrivateOrLocal(ip: string): boolean {
 }
 
 async function cacheKeyForIp(ip: string, salt: string): Promise<string> {
-  const digest = await sha256Hex(`${salt}|ipintel|${ip}`)
-  return `ipintel:h:${digest.slice(0, 40)}`
+  // v2：Tor 失败改为 null、私网 isTor 不再写 false，需与旧缓存隔离
+  const digest = await sha256Hex(`${salt}|ipintel|v2|${ip}`)
+  return `ipintel:v2:h:${digest.slice(0, 40)}`
 }
 
 type IpWhoResult = {
