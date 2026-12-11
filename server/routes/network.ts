@@ -30,6 +30,7 @@ networkRoutes.get('/network', async (c) => {
     network?.asn ?? null,
     network?.asOrganization ?? null,
     geo?.country ?? null,
+    geo?.timezone ?? null,
   )
 
   // Encourage Client Hints on subsequent requests
@@ -46,31 +47,32 @@ networkRoutes.get('/network', async (c) => {
     headers,
     proxyHeaders,
     intel,
+    dataSources: intel.sources,
     comingSoon: [
       {
         key: 'ja3_ja4',
         title: 'JA3 / JA4',
-        reason: '需要购买了 Bot Management 的 Enterprise 套餐，或自建 TLS 终止服务',
+        reason: '需要购买了 Bot Management 的 Enterprise 套餐，或自建 TLS 终止服务。免费 Workers 做不到。',
       },
       {
         key: 'tcp_ip',
         title: 'TCP/IP 指纹（TTL / MTU / 窗口等）',
-        reason: 'Workers 看不到原始数据包，需要额外服务器',
+        reason: 'Workers 看不到原始数据包，需要额外服务器。本站未实现。',
       },
       {
         key: 'http2_frames',
         title: 'HTTP/2 帧级指纹',
-        reason: 'Workers 只能拿到协议版本和部分优先级信息',
+        reason: 'Workers 只能拿到协议版本和部分优先级信息，无法解析帧序列。本站未实现。',
       },
       {
         key: 'quic',
         title: 'QUIC / HTTP/3 传输指纹',
-        reason: 'Workers 无法解析 QUIC 握手参数',
+        reason: 'Workers 无法解析 QUIC 握手参数。本站未实现。',
       },
       {
         key: 'dns_leak',
         title: 'DNS 泄漏检测',
-        reason: '需要自建权威 DNS（VPS）或第三方服务',
+        reason: '需要自建权威 DNS（VPS）或第三方服务。本站未实现。',
       },
     ],
     generatedAt: Date.now(),
